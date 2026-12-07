@@ -402,10 +402,9 @@ $actionTask.GetAwaiter().GetResult()
                         { desktop.SetValue("WallpaperStyle", "10"); desktop.SetValue("TileWallpaper", "0"); }
                         if (!SystemParametersInfo(20, 0, output, 3)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                         if (updateLockScreen) SetLockScreen(output);
-                        foreach (string old in Directory.GetFiles(Folder, "wallpaper-*.jpg"))
-                            if (old != output) { try { File.Delete(old); } catch (IOException) { } }
                         if (selected == null) lastApplied = identity;
                         else if (currentPreview != null) lastApplied = currentPreview.enddate + market + screen.ToString();
+                        CleanOldWallpapers(Folder, output);
                         return item;
                     }
                 });
@@ -428,6 +427,22 @@ $actionTask.GetAwaiter().GetResult()
             }
             catch (Exception ex) { status.Text = "更新失败 · " + ex.Message; }
             finally { SetControlsBusy(false); RefreshPreview(); }
+        }
+
+        private static void CleanOldWallpapers(string folder, string current)
+        {
+            try
+            {
+                foreach (string old in Directory.GetFiles(folder, "wallpaper-*.jpg"))
+                {
+                    if (string.Equals(old, current, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { File.Delete(old); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private DailyImage ParseDailyImage(string body)
