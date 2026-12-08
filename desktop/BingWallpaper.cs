@@ -23,6 +23,8 @@ namespace BingWallpaperDesktop
         public bool Automatic { get; set; }
         public bool LockScreen { get; set; }
         public string Region { get; set; }
+        public float? LogoX { get; set; }
+        public float? LogoY { get; set; }
     }
 
     internal static class Program
@@ -53,21 +55,31 @@ namespace BingWallpaperDesktop
         private static readonly string OriginalPath = Path.Combine(Folder, "original.jpg");
         private static readonly string HistoryPath = Path.Combine(Folder, "history-preview.jpg");
         private const int OldestOffset = 7;
+        private const int MaxLogoWidth = 30;
+        private static readonly Color ControlBackground = Color.FromArgb(228, 237, 248);
+        private static readonly Color ControlText = Color.FromArgb(31, 61, 93);
+        private static readonly Color ControlBorder = Color.FromArgb(162, 188, 214);
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private readonly PictureBox preview = new PictureBox();
         private readonly Panel previewArea = new Panel();
         private readonly CheckBox enabled = new CheckBox();
         private readonly CheckBox automatic = new CheckBox();
         private readonly CheckBox lockScreen = new CheckBox();
-        private readonly NumericUpDown width = new NumericUpDown();
+        private static readonly int[] LogoWidths = { 10, 15, 20, 25, MaxLogoWidth };
+        private static readonly string[] MarketCodes = { "zh-CN", "en-US", "ja-JP", "en-GB" };
+        private readonly ComboBox width = new ComboBox();
+        private int SelectedWidth { get { return LogoWidths[width.SelectedIndex]; } }
+        private string SelectedMarket { get { return MarketCodes[region.SelectedIndex]; } }
         private readonly ComboBox region = new ComboBox();
         private readonly Label status = new Label();
         private readonly Button apply = new Button();
+        private readonly Button export = new Button { Text = "保存当前壁纸", AutoSize = true };
         private readonly Button choose = new Button();
         private readonly Button older = new Button { Text = "更早一张", AutoSize = true };
         private readonly Button newer = new Button { Text = "较新一张", AutoSize = true };
         private readonly Button today = new Button { Text = "回到今日", AutoSize = true };
-        private readonly Label previewDate = new Label { Text = "今日壁纸", AutoSize = true, Margin = new Padding(12, 6, 0, 0) };
+        private readonly Label previewDate = new Label { Text = "今日壁纸", Dock = DockStyle.Fill, AutoEllipsis = true, Margin = new Padding(12, 4, 0, 0) };
+        private readonly ToolTip previewDetails = new ToolTip();
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         private Settings settings;
@@ -75,6 +87,10 @@ namespace BingWallpaperDesktop
         private string lastApplied = "";
         private int previewOffset;
         private string previewMarket;
+        private string previewPath = OriginalPath;
+        private Image previewLogo;
+        private PointF? logoPosition;
+        private Point dragOffset;
         private DailyImage historyImage;
         private DailyImage dailyPreview;
 
@@ -85,58 +101,113 @@ namespace BingWallpaperDesktop
         {
             Directory.CreateDirectory(Folder);
             settings = LoadSettings();
+            if (settings.LogoX.HasValue && settings.LogoY.HasValue)
+                logoPosition = new PointF(settings.LogoX.Value, settings.LogoY.Value);
             starting = true;
-            Text = "Bing 每日壁纸 · LOGO 水印";
+            Text = "Bing每日壁纸-Welleast";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
             Font = new Font("Microsoft YaHei UI", 10);
             BackColor = Color.FromArgb(245, 247, 250);
-            ClientSize = new Size(860, 570);
+            Size screen = Screen.PrimaryScreen.Bounds.Size;
+            Size workArea = Screen.PrimaryScreen.WorkingArea.Size;
+            const int detailsHeight = 76;
+            const int optionsHeight = 38;
+            const int actionsHeight = 40;
+            const int statusHeight = 28;
+            const int controlsHeight = detailsHeight + optionsHeight + actionsHeight + statusHeight;
+            int availableHeight = Math.Max(0, workArea.Height - SystemInformation.CaptionHeight - 2 * SystemInformation.FrameBorderSize.Height);
+            int initialWidth = Math.Min(860, Math.Min(workArea.Width - 24,
+                30 + (int)(Math.Max(0, availableHeight - controlsHeight - 30) * (double)screen.Width / screen.Height)));
+            initialWidth = Math.Max(660, initialWidth);
+            ClientSize = new Size(initialWidth, Math.Min(availableHeight,
+                (int)Math.Ceiling((initialWidth - 30) * (double)screen.Height / screen.Width) + controlsHeight + 30));
             MinimumSize = new Size(680, 500);
             StartPosition = FormStartPosition.CenterScreen;
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 6 };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 5 };
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, detailsHeight));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, optionsHeight));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, actionsHeight));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, statusHeight));
             Controls.Add(layout);
-            layout.Controls.Add(new Label { Text = "每日壁纸设置", Font = new Font(Font.FontFamily, 22, FontStyle.Bold), AutoSize = true }, 0, 0);
             previewArea.Dock = DockStyle.Fill;
             preview.SizeMode = PictureBoxSizeMode.StretchImage;
             preview.Visible = false;
             previewArea.Controls.Add(preview);
             previewArea.Resize += delegate { ResizePreview(); };
-            layout.Controls.Add(previewArea, 0, 1);
-            var navigation = new FlowLayoutPanel { Dock = DockStyle.Fill };
-            navigation.Controls.AddRange(new Control[] { older, newer, today, previewDate });
-            layout.Controls.Add(navigation, 0, 2);
-            var options = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 0) };
+            preview.Paint += PaintPreviewLogo;
+            preview.MouseDown += BeginLogoDrag;
+            preview.MouseMove += MoveLogo;
+            preview.MouseUp += delegate { preview.Capture = false; };
+            Disposed += delegate
+            {
+                if (previewLogo != null) previewLogo.Dispose();
+                if (preview.Image != null) preview.Image.Dispose();
+                previewDetails.Dispose();
+            };
+            layout.Controls.Add(previewArea, 0, 0);
+            var navigation = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            var navigationButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            navigationButtons.Controls.AddRange(new Control[] { older, newer, today });
+            navigation.Controls.Add(navigationButtons, 0, 0);
+            navigation.Controls.Add(previewDate, 1, 0);
+            layout.Controls.Add(navigation, 0, 1);
+            var options = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
             enabled.Text = "启用 LOGO"; enabled.AutoSize = true; enabled.Checked = settings.Enabled;
             choose.Text = "选择图片"; choose.AutoSize = true;
-            width.Minimum = 1; width.Maximum = 25; width.Value = Math.Max(1, Math.Min(25, settings.Width)); width.Width = 55;
-            region.DropDownStyle = ComboBoxStyle.DropDownList; region.Items.AddRange(new object[] { "zh-CN", "en-US", "ja-JP", "en-GB" }); region.SelectedItem = settings.Region;
-            if (region.SelectedIndex < 0) region.SelectedIndex = 0;
-            options.Controls.AddRange(new Control[] { enabled, choose, new Label { Text = "屏幕宽度 %", AutoSize = true, Margin = new Padding(16, 6, 3, 0) }, width, new Label { Text = "地区", AutoSize = true, Margin = new Padding(16, 6, 3, 0) }, region });
-            layout.Controls.Add(options, 0, 3);
-            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill };
+            width.DropDownStyle = ComboBoxStyle.DropDownList;
+            width.Width = 72;
+            foreach (int percent in LogoWidths) width.Items.Add(percent + "%");
+            width.SelectedIndex = (Math.Max(10, Math.Min(MaxLogoWidth, settings.Width)) - 10 + 2) / 5;
+            width.AccessibleName = "LOGO 占屏幕宽度百分比";
+            region.DropDownStyle = ComboBoxStyle.DropDownList;
+            region.Items.AddRange(new object[] { "中国大陆", "美国", "日本", "英国" });
+            region.SelectedIndex = Math.Max(0, Array.IndexOf(MarketCodes, settings.Region));
+            settings.Region = SelectedMarket;
+            options.Controls.AddRange(new Control[] { enabled, choose, new Label { Text = "LOGO 宽度", AutoSize = true, Margin = new Padding(16, 6, 3, 0) }, width, new Label { Text = "地区", AutoSize = true, Margin = new Padding(16, 6, 3, 0) }, region });
+            layout.Controls.Add(options, 0, 2);
+            var actionRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            actionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            actionRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+            var saveButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
             automatic.Text = "开机启动并每日自动更换"; automatic.AutoSize = true; automatic.Checked = settings.Automatic;
             lockScreen.Text = "同时设置锁屏背景"; lockScreen.AutoSize = true; lockScreen.Checked = settings.LockScreen;
-            apply.Text = "保存并立即应用"; apply.AutoSize = true; apply.BackColor = Color.FromArgb(0, 105, 120); apply.ForeColor = Color.White; apply.FlatStyle = FlatStyle.Flat;
-            actions.Controls.AddRange(new Control[] { automatic, lockScreen, apply });
-            layout.Controls.Add(actions, 0, 4);
+            apply.Text = "保存并应用";
+            apply.AutoSize = true;
+            actions.Controls.AddRange(new Control[] { automatic, lockScreen });
+            saveButtons.Controls.AddRange(new Control[] { export, apply });
+            actionRow.Controls.Add(actions, 0, 0);
+            actionRow.Controls.Add(saveButtons, 1, 0);
+            layout.Controls.Add(actionRow, 0, 3);
+            foreach (Button button in new[] { older, newer, today, choose, export, apply })
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.BackColor = ControlBackground;
+                button.ForeColor = ControlText;
+                button.FlatAppearance.BorderColor = ControlBorder;
+            }
+            foreach (ComboBox dropdown in new[] { width, region })
+            {
+                dropdown.FlatStyle = FlatStyle.Flat;
+                dropdown.BackColor = ControlBackground;
+                dropdown.ForeColor = ControlText;
+            }
             status.Dock = DockStyle.Fill; status.ForeColor = Color.FromArgb(60, 75, 90); status.Text = "请选择 LOGO 并应用壁纸。";
-            layout.Controls.Add(status, 0, 5);
+            layout.Controls.Add(status, 0, 4);
             choose.Click += ChooseLogo;
             enabled.CheckedChanged += delegate { RefreshPreview(); };
-            width.ValueChanged += delegate { RefreshPreview(); };
+            width.SelectedIndexChanged += delegate { preview.Invalidate(); };
+            export.Click += delegate { ExportWallpaper(); };
             apply.Click += async delegate { await SaveAndApply(); };
             older.Click += async delegate { await BrowseWallpaper(previewOffset + 1); };
             newer.Click += async delegate { await BrowseWallpaper(previewOffset - 1); };
             today.Click += async delegate { await BrowseWallpaper(0); };
             region.SelectedIndexChanged += async delegate { await BrowseWallpaper(0); };
             SetControlsBusy(false);
-            tray.Icon = Icon; tray.Text = "Bing 每日壁纸"; tray.Visible = true;
+            tray.Icon = Icon; tray.Text = Text; tray.Visible = true;
             var menu = new ContextMenuStrip();
             menu.Items.Add("打开设置", null, delegate { ShowSettings(); });
             menu.Items.Add("立即更新", null, async delegate { await UpdateWallpaper(true); });
@@ -192,18 +263,44 @@ namespace BingWallpaperDesktop
             }
         }
 
+        private void ExportWallpaper()
+        {
+            if (busy || preview.Image == null) return;
+            using (var dialog = new SaveFileDialog
+            {
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                FileName = "Bing-" + SelectedMarket + "-" + FormatDay(previewOffset == 0 ? dailyPreview : historyImage) + ".jpg",
+                Filter = "JPEG 图片 (*.jpg)|*.jpg",
+                DefaultExt = "jpg"
+            })
+            {
+                SetControlsBusy(true);
+                try
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    using (var result = Compose(preview.Image, LogoPath, enabled.Checked, SelectedWidth, preview.Image.Size, logoPosition))
+                        result.Save(dialog.FileName, ImageFormat.Jpeg);
+                    status.Text = "壁纸已保存 · " + dialog.FileName;
+                }
+                catch (Exception ex) { status.Text = "保存壁纸失败 · " + ex.Message; }
+                finally { SetControlsBusy(false); }
+            }
+        }
+
         private async Task SaveAndApply()
         {
             if (busy) return;
-            if (previewOffset > 0 && previewMarket != (string)region.SelectedItem)
+            if (previewMarket != null && previewMarket != SelectedMarket)
             {
                 status.Text = "请先加载所选地区的壁纸预览。";
                 return;
             }
             if (enabled.Checked && !File.Exists(LogoPath)) { status.Text = "请先选择 LOGO 图片，或关闭水印。"; return; }
-            settings.Enabled = enabled.Checked; settings.Width = (int)width.Value;
-            settings.Region = (string)region.SelectedItem; settings.Automatic = automatic.Checked;
+            settings.Enabled = enabled.Checked; settings.Width = SelectedWidth;
+            settings.Region = SelectedMarket; settings.Automatic = automatic.Checked;
             settings.LockScreen = lockScreen.Checked;
+            settings.LogoX = logoPosition.HasValue ? (float?)logoPosition.Value.X : null;
+            settings.LogoY = logoPosition.HasValue ? (float?)logoPosition.Value.Y : null;
             try
             {
                 File.WriteAllText(SettingsPath, json.Serialize(settings));
@@ -217,7 +314,7 @@ namespace BingWallpaperDesktop
             catch (Exception ex) { status.Text = "保存失败 · " + ex.Message; }
         }
 
-        private static Bitmap Compose(Image source, string logoPath, bool addLogo, int widthPercent, Size screen)
+        private static Bitmap Compose(Image source, string logoPath, bool addLogo, int widthPercent, Size screen, PointF? position = null)
         {
             var bitmap = new Bitmap(screen.Width, screen.Height, PixelFormat.Format24bppRgb);
             using (var graphics = Graphics.FromImage(bitmap))
@@ -229,28 +326,82 @@ namespace BingWallpaperDesktop
                 if (addLogo && File.Exists(logoPath))
                 using (var logo = Image.FromFile(logoPath))
                 {
-                    int margin = Math.Max(1, screen.Width / 50);
-                    int maxWidth = Math.Max(1, screen.Width * Math.Max(1, Math.Min(25, widthPercent)) / 100);
-                    double logoScale = Math.Min((double)maxWidth / logo.Width, (double)Math.Max(1, screen.Height - 2 * margin) / logo.Height);
-                    int logoWidth = Math.Max(1, (int)(logo.Width * logoScale));
-                    int logoHeight = Math.Max(1, (int)(logo.Height * logoScale));
-                    graphics.DrawImage(logo, screen.Width - margin - logoWidth, screen.Height - margin - logoHeight, logoWidth, logoHeight);
+                    graphics.DrawImage(logo, LogoBounds(logo.Size, widthPercent, screen, position));
                 }
             }
             return bitmap;
         }
 
+        private static Rectangle LogoBounds(Size logo, int widthPercent, Size screen, PointF? position)
+        {
+            int margin = Math.Max(1, screen.Width / 50);
+            int maxWidth = Math.Max(1, screen.Width * Math.Max(1, Math.Min(MaxLogoWidth, widthPercent)) / 100);
+            double scale = Math.Min((double)maxWidth / logo.Width, (double)Math.Max(1, screen.Height - 2 * margin) / logo.Height);
+            int logoWidth = Math.Max(1, (int)(logo.Width * scale));
+            int logoHeight = Math.Max(1, (int)(logo.Height * scale));
+            int horizontalTravel = screen.Width - logoWidth;
+            int verticalTravel = screen.Height - logoHeight;
+            return new Rectangle(
+                position.HasValue ? (int)Math.Round(horizontalTravel * ClampFraction(position.Value.X)) : Math.Max(0, horizontalTravel - margin),
+                position.HasValue ? (int)Math.Round(verticalTravel * ClampFraction(position.Value.Y)) : Math.Max(0, verticalTravel - margin),
+                logoWidth, logoHeight);
+        }
+
+        private static float ClampFraction(float value) { return Math.Max(0, Math.Min(1, value)); }
+
+        private Rectangle PreviewLogoBounds()
+        {
+            if (previewLogo == null || preview.Image == null || preview.Width == 0 || preview.Height == 0)
+                return Rectangle.Empty;
+            Size screen = preview.Image.Size;
+            Rectangle bounds = LogoBounds(previewLogo.Size, SelectedWidth, screen, logoPosition);
+            return Rectangle.FromLTRB(bounds.Left * preview.Width / screen.Width, bounds.Top * preview.Height / screen.Height,
+                bounds.Right * preview.Width / screen.Width, bounds.Bottom * preview.Height / screen.Height);
+        }
+
+        private void PaintPreviewLogo(object sender, PaintEventArgs e)
+        {
+            Rectangle bounds = PreviewLogoBounds();
+            if (bounds.Width == 0 || bounds.Height == 0) return;
+            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            e.Graphics.DrawImage(previewLogo, bounds);
+        }
+
+        private void BeginLogoDrag(object sender, MouseEventArgs e)
+        {
+            Rectangle bounds = PreviewLogoBounds();
+            if (busy || e.Button != MouseButtons.Left || !bounds.Contains(e.Location)) return;
+            dragOffset = new Point(e.X - bounds.X, e.Y - bounds.Y);
+            preview.Capture = true;
+        }
+
+        private void MoveLogo(object sender, MouseEventArgs e)
+        {
+            Rectangle bounds = PreviewLogoBounds();
+            if (!busy && preview.Capture && e.Button == MouseButtons.Left && !bounds.IsEmpty)
+            {
+                logoPosition = new PointF(
+                    ClampFraction((float)(e.X - dragOffset.X) / Math.Max(1, preview.Width - bounds.Width)),
+                    ClampFraction((float)(e.Y - dragOffset.Y) / Math.Max(1, preview.Height - bounds.Height)));
+                preview.Invalidate();
+            }
+            preview.Cursor = !busy && (preview.Capture || bounds.Contains(e.Location)) ? Cursors.SizeAll : Cursors.Default;
+        }
+
         private void RefreshPreview()
         {
-            string sourcePath = previewOffset == 0 ? OriginalPath : HistoryPath;
-            if (starting || !File.Exists(sourcePath)) return;
+            if (starting || !File.Exists(previewPath)) return;
             try
             {
-                using (var source = Image.FromFile(sourcePath))
+                using (var source = Image.FromFile(previewPath))
                 {
                     var old = preview.Image;
-                    preview.Image = Compose(source, LogoPath, enabled.Checked, (int)width.Value, Screen.PrimaryScreen.Bounds.Size);
+                    preview.Image = Compose(source, LogoPath, false, SelectedWidth, Screen.PrimaryScreen.Bounds.Size);
                     if (old != null) old.Dispose();
+                    if (previewLogo != null) previewLogo.Dispose();
+                    previewLogo = null;
+                    if (enabled.Checked && File.Exists(LogoPath))
+                        using (var logo = Image.FromFile(LogoPath)) previewLogo = new Bitmap(logo);
                     ResizePreview();
                     preview.Visible = true;
                 }
@@ -310,13 +461,13 @@ $actionTask.GetAwaiter().GetResult()
             apply.Enabled = choose.Enabled = region.Enabled = enabled.Enabled = width.Enabled = !value;
             older.Enabled = !value && previewOffset < OldestOffset;
             newer.Enabled = today.Enabled = !value && previewOffset > 0;
-            apply.Text = previewOffset == 0 ? "保存并立即应用" : "保存并应用当前预览";
+            export.Enabled = !value && preview.Image != null && previewMarket == SelectedMarket;
         }
 
         private async Task BrowseWallpaper(int offset)
         {
             if (busy || offset < 0 || offset > OldestOffset) return;
-            string market = (string)region.SelectedItem;
+            string market = SelectedMarket;
             SetControlsBusy(true);
             status.Text = "正在加载壁纸预览…";
             try
@@ -329,19 +480,20 @@ $actionTask.GetAwaiter().GetResult()
                         byte[] bytes = DownloadImage(client, image);
                         using (var stream = new MemoryStream(bytes))
                         using (var source = Image.FromStream(stream, false, true))
-                            File.WriteAllBytes(offset == 0 ? OriginalPath : HistoryPath, bytes);
+                            File.WriteAllBytes(HistoryPath, bytes);
                         return image;
                     }
                 });
                 previewOffset = offset;
+                previewPath = HistoryPath;
                 previewMarket = market;
                 historyImage = offset == 0 ? null : item;
                 if (offset == 0) dailyPreview = item;
-                previewDate.Text = FormatDay(item) + (offset == 0 ? " · 今日" : "");
-                status.Text = "可应用当前预览";
+                ShowImageDetails(item, market, offset == 0);
+                status.Text = "可拖动预览中的 LOGO，保存后应用大小和位置。";
                 RefreshPreview();
             }
-            catch (Exception ex) { status.Text = "加载预览失败 · " + ex.Message; }
+            catch (Exception ex) { status.Text = "加载 " + market + " 预览失败 · " + ex.Message; }
             finally { SetControlsBusy(false); }
         }
 
@@ -355,8 +507,10 @@ $actionTask.GetAwaiter().GetResult()
 
         private DailyImage LoadDailyImage(WebClient client, string market, int offset)
         {
+            string locale = Uri.EscapeDataString(market);
+            client.Headers[HttpRequestHeader.AcceptLanguage] = market;
             return ParseDailyImage(client.DownloadString(
-                "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + offset + "&n=1&mkt=" + Uri.EscapeDataString(market)));
+                "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + offset + "&n=1&mkt=" + locale + "&setmkt=" + locale));
         }
 
         private static byte[] DownloadImage(WebClient client, DailyImage image)
@@ -366,9 +520,23 @@ $actionTask.GetAwaiter().GetResult()
 
         private static string FormatDay(DailyImage image)
         {
+            if (image == null) return DateTime.Today.ToString("yyyy-MM-dd");
             DateTime date;
             return DateTime.TryParseExact(image.enddate, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out date) ? date.ToString("yyyy-MM-dd") : image.enddate;
+        }
+
+        private void ShowImageDetails(DailyImage image, string market, bool isToday)
+        {
+            string heading = (isToday ? "今日壁纸" : "往期壁纸") + " · 发布日期 " + FormatDay(image) + " · " + region.Items[Array.IndexOf(MarketCodes, market)];
+            if (!string.IsNullOrWhiteSpace(image.title)) heading = image.title.Trim() + " · " + heading;
+            string description = string.IsNullOrWhiteSpace(image.copyright) ? "" : image.copyright.Trim();
+            int creditStart = description.LastIndexOf(" (©", StringComparison.Ordinal);
+            if (creditStart >= 0)
+                description = description.Substring(0, creditStart) + Environment.NewLine +
+                    description.Substring(creditStart + 2).TrimEnd(')');
+            previewDate.Text = description.Length == 0 ? heading : heading + Environment.NewLine + description;
+            previewDetails.SetToolTip(previewDate, previewDate.Text);
         }
 
         private async Task UpdateWallpaper(bool force, DailyImage selected = null)
@@ -381,6 +549,8 @@ $actionTask.GetAwaiter().GetResult()
             bool addLogo = settings.Enabled;
             bool updateLockScreen = settings.LockScreen;
             int logoWidth = settings.Width;
+            PointF? savedPosition = settings.LogoX.HasValue && settings.LogoY.HasValue
+                ? (PointF?)new PointF(settings.LogoX.Value, settings.LogoY.Value) : null;
             Size screen = Screen.PrimaryScreen.Bounds.Size;
             DailyImage currentPreview = previewMarket == market ? dailyPreview : null;
             try
@@ -396,7 +566,7 @@ $actionTask.GetAwaiter().GetResult()
                         string output = Path.Combine(Folder, "wallpaper-" + Guid.NewGuid().ToString("N") + ".jpg");
                         using (var stream = new MemoryStream(bytes))
                         using (var source = Image.FromStream(stream))
-                        using (var result = Compose(source, LogoPath, addLogo, logoWidth, screen)) result.Save(output, ImageFormat.Jpeg);
+                        using (var result = Compose(source, LogoPath, addLogo, logoWidth, screen, savedPosition)) result.Save(output, ImageFormat.Jpeg);
                         if (selected == null) File.WriteAllBytes(OriginalPath, bytes);
                         using (var desktop = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", true))
                         { desktop.SetValue("WallpaperStyle", "10"); desktop.SetValue("TileWallpaper", "0"); }
@@ -415,18 +585,19 @@ $actionTask.GetAwaiter().GetResult()
                 }
                 if (selected == null)
                 {
-                    if (previewOffset == 0)
+                    if (previewOffset == 0 && SelectedMarket == market)
                     {
+                        previewPath = OriginalPath;
                         previewMarket = market;
-                        previewDate.Text = FormatDay(applied) + " · 今日";
+                        ShowImageDetails(applied, market, true);
+                        dailyPreview = applied;
                     }
-                    dailyPreview = applied;
                 }
                 status.Text = "已应用 " + FormatDay(applied) + " 的必应壁纸";
                 if (updateLockScreen) status.Text += " · 桌面和锁屏";
             }
             catch (Exception ex) { status.Text = "更新失败 · " + ex.Message; }
-            finally { SetControlsBusy(false); RefreshPreview(); }
+            finally { RefreshPreview(); SetControlsBusy(false); }
         }
 
         private static void CleanOldWallpapers(string folder, string current)
@@ -472,6 +643,8 @@ $actionTask.GetAwaiter().GetResult()
         {
             public string enddate { get; set; }
             public string urlbase { get; set; }
+            public string title { get; set; }
+            public string copyright { get; set; }
         }
     }
 }
