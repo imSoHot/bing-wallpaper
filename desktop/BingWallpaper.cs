@@ -100,6 +100,7 @@ namespace BingWallpaperDesktop
         public WallpaperForm(bool background)
         {
             Directory.CreateDirectory(Folder);
+            InstallDefaultLogo(LogoPath);
             settings = LoadSettings();
             if (settings.LogoX.HasValue && settings.LogoY.HasValue)
                 logoPosition = new PointF(settings.LogoX.Value, settings.LogoY.Value);
@@ -241,7 +242,15 @@ namespace BingWallpaperDesktop
             catch (IOException) { }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
-            return new Settings { Width = 15, Enabled = true, Region = "zh-CN", Automatic = false };
+            return new Settings { Width = MaxLogoWidth, Enabled = true, Region = "zh-CN", Automatic = false };
+        }
+
+        private static void InstallDefaultLogo(string path)
+        {
+            if (File.Exists(path)) return;
+            using (var resource = typeof(WallpaperForm).Assembly.GetManifestResourceStream("Welleast.DefaultLogo.png"))
+            using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                resource.CopyTo(output);
         }
 
         private void ShowSettings() { Show(); WindowState = FormWindowState.Normal; Activate(); }

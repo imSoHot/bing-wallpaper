@@ -5,7 +5,7 @@
 适用于 Windows 10/11。将 `BingWallpaper.exe` 放在一个固定目录后双击运行。
 
 1. 点「选择图片」，可以导入带透明背景的 PNG，也支持 JPG 和 BMP。
-2. 在「LOGO 宽度」下拉列表中选择 10%、15%、20%、25% 或 30%。默认是 15%。可在预览图内拖动 LOGO。
+2. 首次运行默认启用内置的 Welleast LOGO，宽度为主屏的 30%。可在下拉列表中选择 10%、15%、20%、25% 或 30%，也可在预览图内拖动 LOGO。
 3. 如需同时更新 Windows 锁屏，勾选「同时设置锁屏背景」。桌面和锁屏使用同一张合成图。
 4. 点「保存并应用」更新壁纸。如需每日更新，先勾选「开机启动并每日自动更换」。
 
@@ -19,7 +19,7 @@
 
 ## 编译
 
-在仓库根目录用 PowerShell 运行构建脚本。脚本使用 .NET Framework 4.8 自带的 C# 编译器，在 `desktop` 目录生成 `BingWallpaper-Welleast-yyyyMMdd-HHmmss.exe`。文件名中的时间为北京时间，精确到秒。可用 `-OutputDirectory` 指定已有的输出目录。
+在仓库根目录用 PowerShell 运行构建脚本。发布构建传入 `-Version 0.9`，生成 `we-bing-wallpaper-0.9.exe`。省略版本号时，文件名使用精确到秒的北京时间后缀。可用 `-OutputDirectory` 指定已有的输出目录。
 
 ```powershell
 .\desktop\Build.ps1

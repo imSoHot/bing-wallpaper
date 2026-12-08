@@ -1,3 +1,8 @@
+# v0.9
+
+- 首次运行默认启用内置 Welleast LOGO，宽度为主屏的 30%。
+- 提供 WinRAR 静默安装包 ZIP，解压后运行 `we-bing-wallpaper-0.9.exe` 即可为当前用户安装。
+
 # v0.8
 
 ## Windows 客户端
