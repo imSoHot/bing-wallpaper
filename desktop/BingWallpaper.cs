@@ -70,7 +70,7 @@ namespace BingWallpaperDesktop
         private readonly CheckBox automatic = new CheckBox();
         private readonly CheckBox lockScreen = new CheckBox();
         private static readonly int[] LogoWidths = { 10, 15, 20, 25, MaxLogoWidth };
-        private static readonly string[] MarketCodes = { "commons", "bing" };
+        private static readonly string[] MarketCodes = { "bing" };
         private readonly ComboBox width = new ComboBox();
         private int SelectedWidth { get { return LogoWidths[width.SelectedIndex]; } }
         private string SelectedMarket { get { return MarketCodes[region.SelectedIndex]; } }
@@ -200,7 +200,7 @@ namespace BingWallpaperDesktop
             width.SelectedIndex = (Math.Max(10, Math.Min(MaxLogoWidth, settings.Width)) - 10 + 2) / 5;
             width.AccessibleName = "LOGO 占屏幕宽度百分比";
             region.DropDownStyle = ComboBoxStyle.DropDownList;
-            region.Items.AddRange(new object[] { "Wikimedia Commons", "Bing" });
+            region.Items.AddRange(new object[] { "Bing" });
             region.Width = 156;
             region.AccessibleName = "图源";
             region.SelectedIndex = Math.Max(0, Array.IndexOf(MarketCodes, settings.Region));
@@ -288,7 +288,7 @@ namespace BingWallpaperDesktop
             catch (IOException) { }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
-            return new Settings { Width = MaxLogoWidth, Enabled = true, Region = "commons", Automatic = true };
+            return new Settings { Width = MaxLogoWidth, Enabled = true, Region = "bing", Automatic = true };
         }
 
         private static void InstallDefaultLogo(string path)
@@ -552,7 +552,7 @@ $actionTask.GetAwaiter().GetResult()
                 {
                     using (var client = CreateBingClient())
                     {
-                        var image = LoadDailyImage(client, market, offset);
+                        var image = LoadDailyImage(client, offset);
                         byte[] bytes = DownloadImage(client, image);
                         using (var stream = new MemoryStream(bytes))
                         using (var source = Image.FromStream(stream, false, true))
@@ -581,48 +581,14 @@ $actionTask.GetAwaiter().GetResult()
             return client;
         }
 
-        private DailyImage LoadDailyImage(WebClient client, string market, int offset)
+        private DailyImage LoadDailyImage(WebClient client, int offset)
         {
-            if (market == "bing")
-            {
-                var archive = json.Deserialize<BingArchive>(client.DownloadString(
-                    "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + offset + "&n=1&mkt=zh-CN&setmkt=zh-CN"));
-                var image = archive == null || archive.images == null ? null : archive.images.FirstOrDefault();
-                if (image == null || string.IsNullOrEmpty(image.urlbase)) throw new IOException("Bing 暂无此壁纸。");
-                image.urlbase = "https://www.bing.com" + image.urlbase + "_UHD.jpg";
-                return image;
-            }
-            for (int dayOffset = 0; dayOffset < 30; dayOffset++)
-            {
-                var day = DateTime.UtcNow.Date.AddDays(-dayOffset);
-                string date = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-                var response = json.Deserialize<CommonsResponse>(client.DownloadString(
-                    "https://commons.wikimedia.org/w/api.php?action=query&generator=images&titles=Template%3APotd%2F" +
-                    date + "&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iilimit=1&iiurlwidth=3840&format=json&formatversion=2"));
-                if (response == null || response.query == null || response.query.pages == null) continue;
-                var info = response.query.pages.Where(page => page.imageinfo != null)
-                    .SelectMany(page => page.imageinfo)
-                    .FirstOrDefault(file => file.mime == "image/jpeg" || file.mime == "image/png");
-                if (info == null || offset-- > 0) continue;
-                string artist = CommonsText(info, "Artist");
-                string license = CommonsText(info, "LicenseShortName");
-                return new DailyImage
-                {
-                    enddate = date.Replace("-", ""),
-                    urlbase = info.thumburl ?? info.url,
-                    OriginalUrl = info.url,
-                    title = CommonsText(info, "ImageDescription"),
-                    copyright = string.Join(" · ", new[] { artist, license }.Where(value => !string.IsNullOrWhiteSpace(value)))
-                };
-            }
-            throw new IOException("Wikimedia Commons 暂无更多可用图片。");
-        }
-
-        private static string CommonsText(CommonsInfo info, string field)
-        {
-            CommonsValue item;
-            if (info.extmetadata == null || !info.extmetadata.TryGetValue(field, out item) || item.value == null) return "";
-            return WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(item.value, "<[^>]+>", " ")).Trim();
+            var archive = json.Deserialize<BingArchive>(client.DownloadString(
+                "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + offset + "&n=1&mkt=zh-CN&setmkt=zh-CN"));
+            var image = archive == null || archive.images == null ? null : archive.images.FirstOrDefault();
+            if (image == null || string.IsNullOrEmpty(image.urlbase)) throw new IOException("Bing 暂无此壁纸。");
+            image.urlbase = "https://www.bing.com" + image.urlbase + "_UHD.jpg";
+            return image;
         }
 
         private static byte[] DownloadImage(WebClient client, DailyImage image)
@@ -685,7 +651,7 @@ $actionTask.GetAwaiter().GetResult()
                 {
                     using (var client = CreateBingClient())
                     {
-                        var item = selected ?? LoadDailyImage(client, market, 0);
+                        var item = selected ?? LoadDailyImage(client, 0);
                         string identity = item.enddate + market + screen.ToString();
                         if (!force && lastApplied == identity) return null;
                         byte[] bytes = selected == null ? DownloadImage(client, item) : File.ReadAllBytes(HistoryPath);
@@ -761,16 +727,5 @@ $actionTask.GetAwaiter().GetResult()
         }
 
         public sealed class BingArchive { public DailyImage[] images { get; set; } }
-        public sealed class CommonsResponse { public CommonsQuery query { get; set; } }
-        public sealed class CommonsQuery { public CommonsPage[] pages { get; set; } }
-        public sealed class CommonsPage { public CommonsInfo[] imageinfo { get; set; } }
-        public sealed class CommonsValue { public string value { get; set; } }
-        public sealed class CommonsInfo
-        {
-            public string mime { get; set; }
-            public string url { get; set; }
-            public string thumburl { get; set; }
-            public System.Collections.Generic.Dictionary<string, CommonsValue> extmetadata { get; set; }
-        }
     }
 }
