@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -82,7 +83,10 @@ namespace BingWallpaperDesktop
         private static readonly string LogoPath = Path.Combine(Config, "logo.png");
         private static readonly string OriginalPath = Path.Combine(Folder, "original.jpg");
         private static readonly string HistoryPath = Path.Combine(Folder, "history-preview.jpg");
-        private const int OldestOffset = 7;
+        private const int OldestOffset = 29;
+        private const string CatalogUrl = "https://bing.wdbyte.com/images.json";
+        private static List<DailyImage> catalog;
+        private static DateTime catalogStamp;
         private const int MaxLogoWidth = 30;
         private static readonly Color ControlBackground = Color.FromArgb(228, 237, 248);
         private static readonly Color ControlText = Color.FromArgb(31, 61, 93);
@@ -93,12 +97,10 @@ namespace BingWallpaperDesktop
         private readonly CheckBox enabled = new CheckBox();
         private readonly CheckBox automatic = new CheckBox();
         private readonly CheckBox lockScreen = new CheckBox();
-        private static readonly int[] LogoWidths = { 10, 15, 20, 25, MaxLogoWidth };
-        private static readonly string[] MarketCodes = { "bing" };
+        private readonly int[] LogoWidths = { 10, 15, 20, 25, MaxLogoWidth };
         private readonly ComboBox width = new ComboBox();
         private int SelectedWidth { get { return LogoWidths[width.SelectedIndex]; } }
-        private string SelectedMarket { get { return MarketCodes[region.SelectedIndex]; } }
-        private readonly ComboBox region = new ComboBox();
+        private const string SelectedMarket = "zh-cn";
         private readonly Label status = new Label();
         private readonly Button apply = new Button();
         private readonly Button export = new Button { Text = "保存当前壁纸", AutoSize = true };
@@ -144,6 +146,7 @@ namespace BingWallpaperDesktop
             }
             InstallDefaultLogo(LogoPath);
             settings = LoadSettings();
+            settings.Region = SelectedMarket;
             if (settings.LogoX.HasValue && settings.LogoY.HasValue)
                 logoPosition = new PointF(settings.LogoX.Value, settings.LogoY.Value);
             logoPositions[1] = settings.LockLogoX.HasValue && settings.LockLogoY.HasValue
@@ -211,7 +214,7 @@ namespace BingWallpaperDesktop
             navigation.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var navigationButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-            navigationButtons.Controls.AddRange(new Control[] { region, older, newer, today });
+            navigationButtons.Controls.AddRange(new Control[] { older, newer, today });
             navigation.Controls.Add(navigationButtons, 0, 0);
             navigation.Controls.Add(previewDate, 1, 0);
             layout.Controls.Add(navigation, 0, 1);
@@ -223,12 +226,6 @@ namespace BingWallpaperDesktop
             foreach (int percent in LogoWidths) width.Items.Add(percent + "%");
             width.SelectedIndex = (Math.Max(10, Math.Min(MaxLogoWidth, settings.Width)) - 10 + 2) / 5;
             width.AccessibleName = "LOGO 占屏幕宽度百分比";
-            region.DropDownStyle = ComboBoxStyle.DropDownList;
-            region.Items.AddRange(new object[] { "Bing" });
-            region.Width = 156;
-            region.AccessibleName = "图源";
-            region.SelectedIndex = Math.Max(0, Array.IndexOf(MarketCodes, settings.Region));
-            settings.Region = SelectedMarket;
             options.Controls.AddRange(new Control[] { enabled, choose, new Label { Text = "LOGO 宽度", AutoSize = true, Margin = new Padding(10, 6, 3, 0) }, width });
             layout.Controls.Add(options, 0, 2);
             logoTarget.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -258,7 +255,7 @@ namespace BingWallpaperDesktop
                 button.ForeColor = ControlText;
                 button.FlatAppearance.BorderColor = ControlBorder;
             }
-            foreach (ComboBox dropdown in new[] { width, region, logoTarget })
+            foreach (ComboBox dropdown in new[] { width, logoTarget })
             {
                 dropdown.FlatStyle = FlatStyle.Flat;
                 dropdown.BackColor = ControlBackground;
@@ -274,7 +271,6 @@ namespace BingWallpaperDesktop
             older.Click += async delegate { await BrowseWallpaper(previewOffset + 1); };
             newer.Click += async delegate { await BrowseWallpaper(previewOffset - 1); };
             today.Click += async delegate { await BrowseWallpaper(0); };
-            region.SelectedIndexChanged += async delegate { await BrowseWallpaper(0); };
             SetControlsBusy(false);
             tray.Icon = Icon; tray.Text = Text; tray.Visible = true;
             var menu = new ContextMenuStrip();
@@ -419,6 +415,21 @@ namespace BingWallpaperDesktop
             return bitmap;
         }
 
+        private static bool IsWindows11()
+        {
+            try
+            {
+                using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    object build = key == null ? null : key.GetValue("CurrentBuildNumber");
+                    int number;
+                    if (build != null && int.TryParse(build.ToString(), out number)) return number >= 22000;
+                }
+            }
+            catch (Exception) { }
+            return Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000;
+        }
+
         private static Rectangle LogoBounds(Size logo, int widthPercent, Size screen, PointF? position)
         {
             int margin = Math.Max(1, screen.Width / 50);
@@ -428,10 +439,23 @@ namespace BingWallpaperDesktop
             int logoHeight = Math.Max(1, (int)(logo.Height * scale));
             int horizontalTravel = screen.Width - logoWidth;
             int verticalTravel = screen.Height - logoHeight;
-            return new Rectangle(
-                position.HasValue ? (int)Math.Round(horizontalTravel * ClampFraction(position.Value.X)) : Math.Max(0, horizontalTravel - margin),
-                position.HasValue ? (int)Math.Round(verticalTravel * ClampFraction(position.Value.Y)) : Math.Max(0, verticalTravel - margin),
-                logoWidth, logoHeight);
+            int x, y;
+            if (position.HasValue)
+            {
+                x = (int)Math.Round(horizontalTravel * ClampFraction(position.Value.X));
+                y = (int)Math.Round(verticalTravel * ClampFraction(position.Value.Y));
+            }
+            else if (IsWindows11())
+            {
+                x = Math.Max(0, horizontalTravel / 2);
+                y = Math.Max(0, margin);
+            }
+            else
+            {
+                x = Math.Max(0, horizontalTravel - margin);
+                y = Math.Max(0, verticalTravel - margin);
+            }
+            return new Rectangle(x, y, logoWidth, logoHeight);
         }
 
         private static float ClampFraction(float value) { return Math.Max(0, Math.Min(1, value)); }
@@ -559,7 +583,7 @@ $actionTask.GetAwaiter().GetResult()
         private void SetControlsBusy(bool value)
         {
             busy = value;
-            apply.Enabled = choose.Enabled = region.Enabled = enabled.Enabled = width.Enabled = !value;
+            apply.Enabled = choose.Enabled = enabled.Enabled = width.Enabled = !value;
             older.Enabled = !value && previewOffset < OldestOffset;
             newer.Enabled = today.Enabled = !value && previewOffset > 0;
             export.Enabled = !value && preview.Image != null && previewMarket == SelectedMarket;
@@ -608,12 +632,47 @@ $actionTask.GetAwaiter().GetResult()
 
         private DailyImage LoadDailyImage(WebClient client, int offset)
         {
-            var archive = json.Deserialize<BingArchive>(client.DownloadString(
-                "https://www.bing.com/HPImageArchive.aspx?format=js&idx=" + offset + "&n=1&mkt=zh-CN&setmkt=zh-CN"));
-            var image = archive == null || archive.images == null ? null : archive.images.FirstOrDefault();
-            if (image == null || string.IsNullOrEmpty(image.urlbase)) throw new IOException("Bing 暂无此壁纸。");
-            image.urlbase = "https://www.bing.com" + image.urlbase + "_UHD.jpg";
-            return image;
+            var list = LoadCatalog(client);
+            if (offset < 0 || offset >= list.Count) throw new IOException("没有更多可用壁纸。");
+            return list[offset];
+        }
+
+        private List<DailyImage> LoadCatalog(WebClient client)
+        {
+            if (catalog != null && (DateTime.Now - catalogStamp).TotalMinutes < 10) return catalog;
+            var records = json.Deserialize<CatalogRecord[]>(client.DownloadString(CatalogUrl));
+            var byDate = new System.Collections.Generic.Dictionary<string, DailyImage>();
+            if (records != null)
+            {
+                foreach (var record in records)
+                {
+                    if (record == null || record.region != "zh-cn" || string.IsNullOrEmpty(record.url) || string.IsNullOrEmpty(record.date)) continue;
+                    var image = new DailyImage
+                    {
+                        enddate = record.date.Replace("-", ""),
+                        urlbase = record.url,
+                        OriginalUrl = record.url
+                    };
+                    string desc = (record.desc ?? "").Trim();
+                    int credit = desc.LastIndexOf("(©", StringComparison.Ordinal);
+                    if (credit >= 0)
+                    {
+                        image.title = desc.Substring(0, credit).Trim();
+                        image.copyright = desc.Substring(credit + 1).TrimEnd(')', ' ', '\t').Trim();
+                    }
+                    else
+                    {
+                        image.title = desc;
+                        image.copyright = "";
+                    }
+                    byDate[record.date] = image;
+                }
+            }
+            var list = byDate.Values.OrderByDescending(value => value.enddate).ToList();
+            if (list.Count == 0) throw new IOException("壁纸源暂无可用图片。");
+            catalog = list;
+            catalogStamp = DateTime.Now;
+            return list;
         }
 
         private static byte[] DownloadImage(WebClient client, DailyImage image)
@@ -643,7 +702,7 @@ $actionTask.GetAwaiter().GetResult()
 
         private void ShowImageDetails(DailyImage image, string market, bool isToday)
         {
-            string heading = (isToday ? "今日壁纸" : "往期壁纸") + " · 发布日期 " + FormatDay(image) + " · " + region.Items[Array.IndexOf(MarketCodes, market)];
+            string heading = (isToday ? "今日壁纸" : "往期壁纸") + " · 发布日期 " + FormatDay(image) + " · 必应壁纸";
             if (!string.IsNullOrWhiteSpace(image.title)) heading = image.title.Trim() + " · " + heading;
             string description = string.IsNullOrWhiteSpace(image.copyright) ? "" : image.copyright.Trim();
             int creditStart = description.LastIndexOf(" (©", StringComparison.Ordinal);
@@ -751,6 +810,12 @@ $actionTask.GetAwaiter().GetResult()
             public string copyright { get; set; }
         }
 
-        public sealed class BingArchive { public DailyImage[] images { get; set; } }
+        public sealed class CatalogRecord
+        {
+            public string date { get; set; }
+            public string region { get; set; }
+            public string url { get; set; }
+            public string desc { get; set; }
+        }
     }
 }

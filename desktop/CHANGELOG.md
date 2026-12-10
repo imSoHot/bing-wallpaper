@@ -1,3 +1,9 @@
+# v0.99
+
+- 壁纸来源改为 bing.wdbyte.com 中文站，支持浏览最近 30 天壁纸。
+- 因仅保留单一图源，删除图源（Bing）下拉选择框。
+- 新增系统版本检测：Windows 10 下 LOGO 默认位于桌面右下角，Windows 11 下默认位于上方居中。
+
 # v0.95
 
 - 安装目录由 `BingWallpaper-Welleast` 更名为 `WeWallpaper`，主程序与安装包文件名统一为 `WeWallpaper_版本号.exe`。
