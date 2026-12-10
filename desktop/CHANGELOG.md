@@ -1,3 +1,8 @@
+# v0.95
+
+- 安装目录由 `BingWallpaper-Welleast` 更名为 `WeWallpaper`，主程序与安装包文件名统一为 `WeWallpaper_版本号.exe`。
+- 新版启动时自动检测并从系统托盘退出旧版进程。
+
 # v0.94
 
 - 移除 Wikimedia Commons 更新源，壁纸来源统一为 Bing 每日壁纸。

@@ -38,14 +38,38 @@ namespace BingWallpaperDesktop
         [STAThread]
         private static void Main(string[] args)
         {
+            ExitLegacyInstances();
             bool first;
-            using (var mutex = new Mutex(true, "Local\\BingWallpaperWatermark", out first))
+            using (var mutex = new Mutex(true, "Local\\WeWallpaper", out first))
             {
                 if (!first) return;
                 SetProcessDPIAware();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new WallpaperForm(Array.IndexOf(args, "--background") >= 0));
+            }
+        }
+
+        private static void ExitLegacyInstances()
+        {
+            int self = Process.GetCurrentProcess().Id;
+            foreach (var process in Process.GetProcesses())
+            {
+                try
+                {
+                    if (process.Id == self) continue;
+                    string legacy = process.ProcessName;
+                    bool match = legacy.StartsWith("we-bing-wallpaper", StringComparison.OrdinalIgnoreCase)
+                        || legacy.StartsWith("BingWallpaper-Welleast", StringComparison.OrdinalIgnoreCase);
+                    if (!match) continue;
+                    try { process.CloseMainWindow(); } catch (InvalidOperationException) { }
+                    if (!process.WaitForExit(1200))
+                    {
+                        try { process.Kill(); process.WaitForExit(3000); } catch (Exception) { }
+                    }
+                }
+                catch (Exception) { }
+                finally { process.Dispose(); }
             }
         }
     }
@@ -371,8 +395,9 @@ namespace BingWallpaperDesktop
         {
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
             {
-                if (settings.Automatic) key.SetValue("BingWallpaperWatermark", "\"" + Application.ExecutablePath + "\" --background");
-                else key.DeleteValue("BingWallpaperWatermark", false);
+                key.DeleteValue("BingWallpaperWatermark", false);
+                if (settings.Automatic) key.SetValue("WeWallpaper", "\"" + Application.ExecutablePath + "\" --background");
+                else key.DeleteValue("WeWallpaper", false);
             }
         }
 

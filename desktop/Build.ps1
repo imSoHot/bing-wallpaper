@@ -7,7 +7,7 @@ param(
 $buildTime = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time')
 $suffix = $buildTime.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
 if ($Version) { $suffix = $Version }
-$outputPath = Join-Path $OutputDirectory "we-bing-wallpaper-${suffix}.exe"
+$outputPath = Join-Path $OutputDirectory "WeWallpaper_${suffix}.exe"
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $icon = Join-Path $PSScriptRoot 'BingWallpaper.ico'
 $source = Join-Path $PSScriptRoot 'BingWallpaper.cs'

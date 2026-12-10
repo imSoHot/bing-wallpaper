@@ -2,7 +2,7 @@
 
 [下载 Windows 客户端](https://github.com/imSoHot/bing-wallpaper/releases/latest) · [更新日志](CHANGELOG.md)
 
-适用于 Windows 10/11。将 `BingWallpaper.exe` 放在一个固定目录后双击运行。
+适用于 Windows 10/11。运行安装包后程序会安装到 `%LOCALAPPDATA%\Programs\WeWallpaper`，主程序名为 `WeWallpaper_版本号.exe`。新版首次启动会自动让旧版从系统托盘退出。
 
 1. 壁纸来源为 Bing 每日壁纸，点「选择LOGO」可导入 PNG、JPG 或 BMP。
 2. 首次运行默认启用内置的 Welleast LOGO，宽度为主屏的 30%。可在下拉列表中选择 10%、15%、20%、25% 或 30%，也可在预览图内拖动 LOGO。
@@ -19,7 +19,7 @@
 
 ## 编译
 
-在仓库根目录用 PowerShell 运行构建脚本。发布构建传入 `-Version 0.93`，生成 `we-bing-wallpaper-0.93.exe`。省略版本号时，文件名使用精确到秒的北京时间后缀。可用 `-OutputDirectory` 指定已有的输出目录。
+在仓库根目录用 PowerShell 运行构建脚本。发布构建传入 `-Version 0.95`，生成 `WeWallpaper_0.95.exe`。省略版本号时，文件名使用精确到秒的北京时间后缀。可用 `-OutputDirectory` 指定已有的输出目录。
 
 ```powershell
 .\desktop\Build.ps1
