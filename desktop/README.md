@@ -2,10 +2,10 @@
 
 [下载 Windows 客户端](https://github.com/imSoHot/bing-wallpaper/releases/latest) · [更新日志](CHANGELOG.md)
 
-适用于 Windows 10/11。运行安装包后程序会安装到 `%LOCALAPPDATA%\Programs\WeWallpaper`，主程序名为 `WeWallpaper_版本号.exe`。新版首次启动会自动让旧版从系统托盘退出。
+适用于 Windows 10/11。运行安装包后程序会安装到 `%LOCALAPPDATA%\Programs\WeWallpaper`，主程序名为 `WeWallpaper_版本号.exe`（版本号为三段式，如 `0.9.1`）。新版首次启动会自动让旧版从系统托盘退出。
 
 1. 壁纸来源为 bing.wdbyte.com 中文站（必应每日壁纸），点「选择LOGO」可导入 PNG、JPG 或 BMP。
-2. 首次运行默认启用内置的 Welleast LOGO，宽度为主屏的 30%。可在下拉列表中选择 10%、15%、20%、25% 或 30%，也可在预览图内拖动 LOGO。Windows 10 下 LOGO 默认位于桌面右下角，Windows 11 下默认位于上方居中，均可手动调整。
+2. 首次运行默认启用内置的 Welleast LOGO，宽度为主屏的 30%。可在下拉列表中选择 10%、15%、20%、25% 或 30%，也可在预览图内拖动 LOGO。Windows 10 下 LOGO 默认位于桌面右下角，Windows 11 下默认位于下方居中，均可手动调整。
 3. 如需同时更新 Windows 锁屏，勾选「同时设置锁屏背景」。桌面和锁屏使用同一张壁纸，但可用预览区左侧的「桌面预览 / 锁屏预览」下拉框分别定位各自的 LOGO。
 4. 点「保存并生效」应用当前预览并保存图源。默认开启「登录后自动更新」，取消勾选并保存即可关闭。
 
@@ -19,7 +19,7 @@
 
 ## 编译
 
-在仓库根目录用 PowerShell 运行构建脚本。发布构建传入 `-Version 0.99`，生成 `WeWallpaper_0.99.exe`。省略版本号时，文件名使用精确到秒的北京时间后缀。可用 `-OutputDirectory` 指定已有的输出目录。
+在仓库根目录用 PowerShell 运行构建脚本。发布构建传入 `-Version 0.9.1`，生成 `WeWallpaper_0.9.1.exe`。版本号采用三段式（主版本.次版本.修订号），今后发布沿用此规则。省略版本号时，文件名使用精确到秒的北京时间后缀。可用 `-OutputDirectory` 指定已有的输出目录。
 
 ```powershell
 .\desktop\Build.ps1

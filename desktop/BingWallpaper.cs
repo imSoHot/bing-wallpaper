@@ -448,7 +448,7 @@ namespace BingWallpaperDesktop
             else if (IsWindows11())
             {
                 x = Math.Max(0, horizontalTravel / 2);
-                y = Math.Max(0, margin);
+                y = Math.Max(0, verticalTravel - margin);
             }
             else
             {
