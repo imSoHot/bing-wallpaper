@@ -47,7 +47,13 @@ namespace BingWallpaperDesktop
                 SetProcessDPIAware();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new WallpaperForm(Array.IndexOf(args, "--background") >= 0));
+                DateTime startDate;
+                int dateIndex = Array.IndexOf(args, "--date");
+                DateTime? initialDate = dateIndex >= 0 && dateIndex + 1 < args.Length
+                    && DateTime.TryParseExact(args[dateIndex + 1], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out startDate)
+                    ? (DateTime?)startDate.Date : null;
+                Application.Run(new WallpaperForm(Array.IndexOf(args, "--background") >= 0, initialDate));
             }
         }
 
@@ -84,6 +90,7 @@ namespace BingWallpaperDesktop
         private static readonly string OriginalPath = Path.Combine(Folder, "original.jpg");
         private static readonly string HistoryPath = Path.Combine(Folder, "history-preview.jpg");
         private const int OldestOffset = 29;
+        private static int MaxOffset { get { return catalog != null && catalog.Count > 0 ? catalog.Count - 1 : OldestOffset; } }
         private const string CatalogUrl = "https://bing.wdbyte.com/images.json";
         private static List<DailyImage> catalog;
         private static DateTime catalogStamp;
@@ -108,6 +115,10 @@ namespace BingWallpaperDesktop
         private readonly Button older = new Button { Text = "更早一张", AutoSize = true };
         private readonly Button newer = new Button { Text = "较新一张", AutoSize = true };
         private readonly Button today = new Button { Text = "回到今日", AutoSize = true };
+        private readonly DateTimePicker datePicker = new DateTimePicker();
+        private bool syncingDate;
+        private DateTime? initialWallpaperDate;
+        private DailyImage currentImage;
         private readonly Label previewDate = new Label { Text = "今日壁纸", Dock = DockStyle.Fill, AutoEllipsis = true, Margin = new Padding(12, 4, 0, 0) };
         private readonly ToolTip previewDetails = new ToolTip();
         private readonly NotifyIcon tray = new NotifyIcon();
@@ -134,8 +145,9 @@ namespace BingWallpaperDesktop
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool SystemParametersInfo(uint action, uint parameter, string path, uint flags);
 
-        public WallpaperForm(bool background)
+        public WallpaperForm(bool background, DateTime? initialDate = null)
         {
+            initialWallpaperDate = initialDate;
             Directory.CreateDirectory(Folder);
             Directory.CreateDirectory(Config);
             foreach (string file in new[] { "settings.json", "logo.png" })
@@ -214,7 +226,14 @@ namespace BingWallpaperDesktop
             navigation.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var navigationButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-            navigationButtons.Controls.AddRange(new Control[] { older, newer, today });
+            datePicker.Format = DateTimePickerFormat.Custom;
+            datePicker.CustomFormat = "yyyy-MM-dd";
+            datePicker.Width = 116;
+            datePicker.MinDate = new DateTime(2023, 2, 1);
+            datePicker.MaxDate = DateTime.Today;
+            datePicker.Value = DateTime.Today;
+            datePicker.AccessibleName = "选择壁纸日期";
+            navigationButtons.Controls.AddRange(new Control[] { older, newer, today, datePicker });
             navigation.Controls.Add(navigationButtons, 0, 0);
             navigation.Controls.Add(previewDate, 1, 0);
             layout.Controls.Add(navigation, 0, 1);
@@ -271,6 +290,11 @@ namespace BingWallpaperDesktop
             older.Click += async delegate { await BrowseWallpaper(previewOffset + 1); };
             newer.Click += async delegate { await BrowseWallpaper(previewOffset - 1); };
             today.Click += async delegate { await BrowseWallpaper(0); };
+            datePicker.ValueChanged += async delegate
+            {
+                if (syncingDate) return;
+                await BrowseDate(datePicker.Value.Date);
+            };
             SetControlsBusy(false);
             tray.Icon = Icon; tray.Text = Text; tray.Visible = true;
             var menu = new ContextMenuStrip();
@@ -290,7 +314,8 @@ namespace BingWallpaperDesktop
                 try { ConfigureStartup(); }
                 catch (Exception ex) { status.Text = "登录启动设置失败 · " + ex.Message; }
                 if (background && settings.Automatic) Hide();
-                if (settings.Automatic) await UpdateWallpaper(false);
+                if (initialWallpaperDate.HasValue) await BrowseDate(initialWallpaperDate.Value);
+                else if (settings.Automatic) await UpdateWallpaper(false);
                 else await BrowseWallpaper(0);
             };
         }
@@ -583,15 +608,15 @@ $actionTask.GetAwaiter().GetResult()
         private void SetControlsBusy(bool value)
         {
             busy = value;
-            apply.Enabled = choose.Enabled = enabled.Enabled = width.Enabled = !value;
-            older.Enabled = !value && previewOffset < OldestOffset;
+            apply.Enabled = choose.Enabled = enabled.Enabled = width.Enabled = datePicker.Enabled = !value;
+            older.Enabled = !value && previewOffset < MaxOffset;
             newer.Enabled = today.Enabled = !value && previewOffset > 0;
             export.Enabled = !value && preview.Image != null && previewMarket == SelectedMarket;
         }
 
         private async Task BrowseWallpaper(int offset)
         {
-            if (busy || offset < 0 || offset > OldestOffset) return;
+            if (busy || offset < 0 || offset > MaxOffset) return;
             string market = SelectedMarket;
             SetControlsBusy(true);
             status.Text = "正在加载壁纸预览…";
@@ -614,12 +639,63 @@ $actionTask.GetAwaiter().GetResult()
                 previewMarket = market;
                 historyImage = offset == 0 ? null : item;
                 if (offset == 0) dailyPreview = item;
+                currentImage = item;
                 ShowImageDetails(item, market, offset == 0);
+                SyncDatePicker(item);
                 status.Text = "可拖动预览中的 LOGO，保存后应用大小和位置。";
                 RefreshPreview();
             }
             catch (Exception ex) { status.Text = "加载 " + market + " 预览失败 · " + ex.Message; }
             finally { SetControlsBusy(false); }
+        }
+
+        private void SyncDatePicker(DailyImage image)
+        {
+            DateTime date;
+            if (image == null || !DateTime.TryParseExact(image.enddate, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out date)) return;
+            if (date < datePicker.MinDate) date = datePicker.MinDate;
+            if (date > datePicker.MaxDate) date = datePicker.MaxDate;
+            syncingDate = true;
+            try { datePicker.Value = date; }
+            finally { syncingDate = false; }
+        }
+
+        private async Task BrowseDate(DateTime date)
+        {
+            if (busy || date < datePicker.MinDate || date > datePicker.MaxDate) return;
+            string key = date.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+            SetControlsBusy(true);
+            status.Text = "正在查找 " + date.ToString("yyyy-MM-dd") + " 的壁纸…";
+            int offset;
+            try
+            {
+                offset = await Task.Run(delegate
+                {
+                    using (var client = CreateBingClient())
+                    {
+                        var list = LoadCatalog(client);
+                        for (int index = 0; index < list.Count; index++)
+                            if (list[index].enddate == key) return index;
+                    }
+                    return -1;
+                });
+            }
+            catch (Exception ex)
+            {
+                status.Text = "查询壁纸日期失败 · " + ex.Message;
+                SetControlsBusy(false);
+                return;
+            }
+            if (offset < 0)
+            {
+                status.Text = "该日期没有可用壁纸，请换一天。";
+                SyncDatePicker(currentImage);
+                SetControlsBusy(false);
+                return;
+            }
+            SetControlsBusy(false);
+            await BrowseWallpaper(offset);
         }
 
         private static WebClient CreateBingClient()
